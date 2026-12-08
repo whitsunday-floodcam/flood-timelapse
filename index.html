@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hamilton Plains flood camera timelapse</title>
+<style>
+  :root { --bg:#0f1720; --panel:#17212c; --line:#26323f; --text:#e6edf3; --muted:#8b9bab; --accent:#4db6e6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 18px; display:flex; flex-wrap:wrap; gap:10px 18px; align-items:baseline; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; font-weight:600; }
+  #status { color:var(--muted); font-size:13px; }
+  main { padding:14px 18px 24px; max-width:1500px; margin:0 auto; }
+  .cams { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:800px){ .cams { grid-template-columns:1fr; } }
+  figure { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  figure img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; background:#000; }
+  figcaption { display:flex; justify-content:space-between; padding:7px 10px; font-size:13px; color:var(--muted); }
+  figcaption b { color:var(--text); font-weight:600; }
+  .stale { color:#e6a94d; }
+  .controls { margin-top:14px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .row + .row { margin-top:10px; }
+  #when { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; margin-right:auto; }
+  button, select { background:#22303e; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 11px; font:inherit; cursor:pointer; }
+  button:hover, select:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); color:#06121b; border-color:var(--accent); }
+  input[type=range] { width:100%; accent-color:var(--accent); height:28px; }
+  .ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; }
+  .hint { color:var(--muted); font-size:12px; margin-top:8px; }
+  .msg { padding:30px; text-align:center; color:var(--muted); }
+  figure img { cursor:zoom-in; }
+  #zoom { position:fixed; inset:0; background:#000; display:none; z-index:10; overflow:hidden; touch-action:none; cursor:grab; }
+  #zoom.open { display:block; }
+  #zoom.dragging { cursor:grabbing; }
+  #zoomImg { position:absolute; left:0; top:0; transform-origin:0 0; max-width:none; user-select:none; -webkit-user-drag:none; }
+  #zoomBar { position:absolute; top:0; left:0; right:0; z-index:1; display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:10px 12px; background:linear-gradient(rgba(0,0,0,.8),rgba(0,0,0,0)); cursor:default; }
+  #zoomBar .info { margin-right:auto; font-size:14px; }
+  #zoomBar .info b { font-size:16px; margin-right:8px; }
+  #zoomHint { position:absolute; bottom:10px; left:0; right:0; text-align:center; color:var(--muted); font-size:12px; pointer-events:none; text-shadow:0 1px 2px #000; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hamilton Plains flood cameras: timelapse</h1>
+  <span id="status">Loading…</span>
+</header>
+<main>
+  <div class="cams">
+    <figure><img id="img-North" alt="North camera"><figcaption><b>North</b><span id="cap-North">–</span></figcaption></figure>
+    <figure><img id="img-South" alt="South camera"><figcaption><b>South</b><span id="cap-South">–</span></figcaption></figure>
+  </div>
+  <div class="controls">
+    <div class="row">
+      <span id="when">–</span>
+      <button id="prevDay" title="Previous day">◀ Day</button>
+      <select id="day"></select>
+      <button id="nextDay" title="Next day">Day ▶</button>
+      <button id="latest">Latest</button>
+    </div>
+    <div class="row">
+      <input type="range" id="slider" min="0" max="0" value="0" aria-label="Time">
+    </div>
+    <div class="ticks"><span id="tStart"></span><span id="tEnd"></span></div>
+    <div class="row">
+      <button id="prev" title="Previous frame (←)">◀</button>
+      <button id="play" title="Play / pause (space)">▶ Play</button>
+      <button id="next" title="Next frame (→)">▶</button>
+      <label style="color:var(--muted);font-size:13px">Speed
+        <select id="speed">
+          <option value="1000">1 fps</option><option value="400" selected>2.5 fps</option>
+          <option value="200">5 fps</option><option value="100">10 fps</option>
+        </select></label>
+      <button id="refresh">Check for new frames</button>
+    </div>
+    <div class="hint">Drag the slider or use ← → keys to step through time. Playing past the end of a day continues into the next one. Click an image to zoom in. Each image also shows the camera's own time stamp in its top corner.</div>
+  </div>
+</main>
+<div id="zoom">
+  <div id="zoomBar">
+    <span class="info"><b id="zoomCam"></b><span id="zoomWhen"></span></span>
+    <button id="zPrev" title="Previous frame (←)">◀</button>
+    <button id="zPlay" title="Play / pause (space)">▶ Play</button>
+    <button id="zNext" title="Next frame (→)">▶</button>
+    <button id="zOut" title="Zoom out">−</button>
+    <button id="zIn" title="Zoom in">+</button>
+    <button id="zFit" title="Fit to screen">Fit</button>
+    <button id="zSwap" title="Switch camera">Other camera</button>
+    <button id="zClose" title="Close (Esc)">✕ Close</button>
+  </div>
+  <img id="zoomImg" alt="">
+  <div id="zoomHint">Scroll or pinch to zoom · drag to move · double-click to zoom in · Esc to close</div>
+</div>
+<script>
+// ---- Settings ---------------------------------------------------------
+// Leave REPO empty when this page is served from GitHub Pages
+// (https://OWNER.github.io/REPO/); it is worked out automatically.
+const REPO = "";
+const CAMS = ["North", "South"];
+const TZ = "Australia/Brisbane";
+// ----------------------------------------------------------------------
+
+function repoName() {
+  if (REPO) return REPO;
+  const h = location.hostname;
+  if (h.endsWith(".github.io")) {
+    const owner = h.split(".")[0];
+    const repo = location.pathname.split("/").filter(Boolean)[0] || `${owner}.github.io`;
+    return `${owner}/${repo}`;
+  }
+  return null;
+}
+const repo = repoName();
+const RAW = repo ? `https://raw.githubusercontent.com/${repo}/data/` : null;
+
+const $ = id => document.getElementById(id);
+const fmtTime = new Intl.DateTimeFormat("en-AU", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true });
+const fmtFull = new Intl.DateTimeFormat("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+const fmtDay = d => new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(d + "T00:00:00Z"));
+
+let days = [], dayIdx = -1, frames = [], steps = [], pos = 0, timer = null;
+const cache = {};
+
+async function getJSON(path) {
+  const r = await fetch(RAW + path + "?t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+
+// Build one slider step per distinct frame time; each step shows the most
+// recent image from each camera at or before that time.
+function buildSteps(list) {
+  const out = [], last = {};
+  for (const f of list) {
+    last[f.cam] = f;
+    out.push({ t: f.t, shown: { ...last } });
+  }
+  return out;
+}
+
+async function loadDay(i, at = "end") {
+  dayIdx = i;
+  $("day").value = days[i];
+  const d = days[i];
+  if (!cache[d] || i === days.length - 1) cache[d] = await getJSON(`days/${d}.json`);
+  frames = cache[d];
+  steps = buildSteps(frames);
+  $("slider").max = Math.max(0, steps.length - 1);
+  pos = at === "start" ? 0 : steps.length - 1;
+  $("tStart").textContent = steps.length ? fmtTime.format(new Date(steps[0].t)) : "";
+  $("tEnd").textContent = steps.length ? fmtTime.format(new Date(steps.at(-1).t)) : "";
+  $("prevDay").disabled = i <= 0;
+  $("nextDay").disabled = i >= days.length - 1;
+  show();
+}
+
+function show() {
+  if (!steps.length) return;
+  pos = Math.max(0, Math.min(steps.length - 1, pos));
+  $("slider").value = pos;
+  const s = steps[pos];
+  $("when").textContent = fmtFull.format(new Date(s.t));
+  for (const cam of CAMS) {
+    const f = s.shown[cam];
+    const img = $("img-" + cam), cap = $("cap-" + cam);
+    if (f) {
+      if (img.dataset.src !== f.url) { img.src = f.url; img.dataset.src = f.url; }
+      const ageMin = (new Date(s.t) - new Date(f.t)) / 60000;
+      cap.textContent = fmtTime.format(new Date(f.t)) + (ageMin > 30 ? ` (${Math.round(ageMin)} min earlier)` : "");
+      cap.className = ageMin > 30 ? "stale" : "";
+    } else {
+      img.removeAttribute("src"); img.dataset.src = ""; cap.textContent = "no image yet this day"; cap.className = "";
+    }
+  }
+  updateZoom();
+  // Preload the next few frames so playback is smooth.
+  for (let k = 1; k <= 4; k++) {
+    const n = steps[pos + k];
+    if (n) for (const cam of CAMS) if (n.shown[cam]) new Image().src = n.shown[cam].url;
+  }
+}
+
+async function step(delta) {
+  const np = pos + delta;
+  if (np < 0 && dayIdx > 0) return loadDay(dayIdx - 1, "end");
+  if (np >= steps.length && dayIdx < days.length - 1) return loadDay(dayIdx + 1, "start");
+  if (np >= steps.length) { stop(); return; }
+  pos = np; show();
+}
+
+function setPlayButtons(on) {
+  for (const id of ["play", "zPlay"]) { $(id).textContent = on ? "❚❚ Pause" : "▶ Play"; $(id).classList.toggle("on", on); }
+}
+function stop() { clearInterval(timer); timer = null; setPlayButtons(false); }
+function play() {
+  if (timer) return stop();
+  if (pos >= steps.length - 1 && dayIdx >= days.length - 1) pos = 0;
+  setPlayButtons(true);
+  timer = setInterval(() => step(1), +$("speed").value);
+}
+
+// ---- Zoom view ---------------------------------------------------------
+const zoomEl = $("zoom"), zimg = $("zoomImg");
+let zCam = null, zNeedsFit = false, fitScale = 1;
+const z = { s: 1, x: 0, y: 0 };
+const zApply = () => { zimg.style.transform = `translate(${z.x}px,${z.y}px) scale(${z.s})`; };
+function zFitNow() {
+  const W = innerWidth, H = innerHeight, w = zimg.naturalWidth || 1600, h = zimg.naturalHeight || 900;
+  fitScale = Math.min(W / w, H / h);
+  z.s = fitScale; z.x = (W - w * z.s) / 2; z.y = (H - h * z.s) / 2; zApply();
+}
+function zoomAt(f, cx, cy) {
+  const ns = Math.min(Math.max(z.s * f, fitScale * 0.5), fitScale * 16);
+  z.x = cx - (cx - z.x) * ns / z.s; z.y = cy - (cy - z.y) * ns / z.s; z.s = ns; zApply();
+}
+function updateZoom() {
+  if (!zCam || !steps.length) return;
+  const f = steps[pos].shown[zCam];
+  $("zoomCam").textContent = zCam;
+  $("zoomWhen").textContent = f ? fmtFull.format(new Date(f.t)) : "no image yet this day";
+  if (f && zimg.dataset.src !== f.url) { zimg.src = f.url; zimg.dataset.src = f.url; }
+}
+zimg.addEventListener("load", () => { if (zNeedsFit) { zNeedsFit = false; zFitNow(); } });
+function openZoom(cam) {
+  zCam = cam; zNeedsFit = true; zimg.dataset.src = "";
+  zoomEl.classList.add("open"); document.body.style.overflow = "hidden";
+  updateZoom();
+  if (zimg.complete && zimg.naturalWidth) { zNeedsFit = false; zFitNow(); }
+}
+function closeZoom() { zCam = null; zoomEl.classList.remove("open"); document.body.style.overflow = ""; }
+for (const cam of CAMS) $("img-" + cam)?.addEventListener("click", () => openZoom(cam));
+$("zClose").onclick = closeZoom;
+$("zFit").onclick = zFitNow;
+$("zIn").onclick = () => zoomAt(1.5, innerWidth / 2, innerHeight / 2);
+$("zOut").onclick = () => zoomAt(1 / 1.5, innerWidth / 2, innerHeight / 2);
+$("zSwap").onclick = () => { zCam = CAMS[(CAMS.indexOf(zCam) + 1) % CAMS.length]; updateZoom(); };
+$("zPrev").onclick = () => step(-1);
+$("zNext").onclick = () => step(1);
+$("zPlay").onclick = play;
+$("zoomBar").addEventListener("pointerdown", e => e.stopPropagation());
+zoomEl.addEventListener("wheel", e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
+zoomEl.addEventListener("dblclick", e => { if (e.target.closest("#zoomBar")) return; zoomAt(2.5, e.clientX, e.clientY); });
+const pts = new Map(); let pinch = null;
+zoomEl.addEventListener("pointerdown", e => {
+  zoomEl.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  zoomEl.classList.add("dragging");
+  if (pts.size === 2) {
+    const [a, b] = [...pts.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
+});
+zoomEl.addEventListener("pointermove", e => {
+  const p = pts.get(e.pointerId); if (!p) return;
+  if (pts.size === 1) { z.x += e.clientX - p.x; z.y += e.clientY - p.y; zApply(); }
+  p.x = e.clientX; p.y = e.clientY;
+  if (pts.size === 2 && pinch) {
+    const [a, b] = [...pts.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    z.x += mx - pinch.mx; z.y += my - pinch.my;
+    zoomAt(d / pinch.d, mx, my);
+    pinch = { d, mx, my };
+  }
+});
+const endPtr = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) zoomEl.classList.remove("dragging"); };
+zoomEl.addEventListener("pointerup", endPtr);
+zoomEl.addEventListener("pointercancel", endPtr);
+addEventListener("resize", () => { if (zCam) zFitNow(); });
+
+async function refresh(goLatest) {
+  days = await getJSON("days.json");
+  $("day").innerHTML = days.map(d => `<option value="${d}">${fmtDay(d)}</option>`).reverse().join("");
+  if (!days.length) { $("status").textContent = "No frames yet. The first capture will appear after the next daylight run."; return; }
+  const total = days.length;
+  $("status").textContent = `${total} day${total > 1 ? "s" : ""} recorded · ${fmtDay(days[0])} to ${fmtDay(days.at(-1))}`;
+  if (goLatest || dayIdx < 0) await loadDay(days.length - 1, "end");
+  else if (dayIdx === days.length - 1 || days[dayIdx] === days.at(-1)) {
+    const wasEnd = pos >= steps.length - 1;
+    const keep = pos; await loadDay(dayIdx, "end"); if (!wasEnd) { pos = keep; show(); }
+  }
+}
+
+$("slider").addEventListener("input", e => { pos = +e.target.value; show(); });
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("play").onclick = play;
+$("speed").onchange = () => { if (timer) { stop(); play(); } };
+$("prevDay").onclick = () => dayIdx > 0 && loadDay(dayIdx - 1, "end");
+$("nextDay").onclick = () => dayIdx < days.length - 1 && loadDay(dayIdx + 1, "start");
+$("day").onchange = e => loadDay(days.indexOf(e.target.value), "start");
+$("latest").onclick = () => { stop(); refresh(true); };
+$("refresh").onclick = () => refresh(false);
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  if (e.key === "Escape" && zCam) { closeZoom(); return; }
+  if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+  if (e.key === " ") { e.preventDefault(); play(); }
+});
+
+if (!RAW) {
+  document.querySelector("main").innerHTML = '<div class="msg">Open this page from its GitHub Pages address (https://YOUR-NAME.github.io/REPO-NAME/), or set REPO near the bottom of index.html.</div>';
+  $("status").textContent = "";
+} else {
+  refresh(true).catch(err => { $("status").textContent = "Couldn't load frames yet: " + err.message; });
+  setInterval(() => { if (!timer) refresh(false).catch(() => {}); }, 5 * 60 * 1000);
+}
+</script>
+</body>
+</html>
