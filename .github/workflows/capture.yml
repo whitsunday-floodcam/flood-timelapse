@@ -1,0 +1,64 @@
+name: Capture flood cameras
+
+on:
+  schedule:
+    # Every 5 minutes, 4:00am-7:59pm Queensland time (18:00-09:59 UTC).
+    # The script itself skips anything before sunrise / after sunset.
+    - cron: "*/5 18-23,0-9 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Capture even if it is dark"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the data branch
+        run: |
+          git config --global user.name "flood-timelapse-bot"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git fetch --depth=1 origin data
+            git worktree add -B data databranch FETCH_HEAD
+          else
+            git worktree add --orphan -b data databranch
+          fi
+
+      - name: Download camera images
+        env:
+          DATA_DIR: databranch
+          OUT_DIR: out
+          FORCE: ${{ inputs.force }}
+        run: python3 scripts/capture.py
+
+      - name: Upload new frames to daily releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s out/new.txt ] || { echo "No new frames."; exit 0; }
+          while read -r tag file; do
+            gh release view "$tag" >/dev/null 2>&1 || \
+              gh release create "$tag" --title "$tag" --notes "Flood camera frames for ${tag#frames-}" --latest=false
+            gh release upload "$tag" "out/$file" --clobber
+          done < out/new.txt
+
+      - name: Save the frame index
+        working-directory: databranch
+        run: |
+          git add -A
+          git diff --cached --quiet && { echo "Nothing to commit."; exit 0; }
+          git commit -m "Frames $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M')"
+          git push origin data
