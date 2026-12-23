@@ -194,5 +194,19 @@
   "file": "North_20261223T044408Z.jpg",
   "url": "https://github.com/whitsunday-floodcam/flood-timelapse/releases/download/frames-2026-12-23/North_20261223T044408Z.jpg",
   "bytes": 575804
+ },
+ {
+  "cam": "North",
+  "t": "2026-12-23T05:17:26Z",
+  "file": "North_20261223T051726Z.jpg",
+  "url": "https://github.com/whitsunday-floodcam/flood-timelapse/releases/download/frames-2026-12-23/North_20261223T051726Z.jpg",
+  "bytes": 571057
+ },
+ {
+  "cam": "South",
+  "t": "2026-12-23T05:17:55Z",
+  "file": "South_20261223T051755Z.jpg",
+  "url": "https://github.com/whitsunday-floodcam/flood-timelapse/releases/download/frames-2026-12-23/South_20261223T051755Z.jpg",
+  "bytes": 464570
  }
 ]
